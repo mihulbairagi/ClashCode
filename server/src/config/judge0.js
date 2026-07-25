@@ -1,23 +1,20 @@
 import axios from 'axios'
 
-// Using Piston (https://github.com/engineer-man/piston) — a free, public,
-// no-signup, no-API-key code execution engine. Swapped in to replace a
-// self-hosted Judge0 instance because Judge0's isolate sandbox needs
-// privileged/cgroup access that nested containers (like GitHub Codespaces)
-// don't reliably expose. Piston runs on Piston's own infra, so nothing needs
-// to be sandboxed locally.
-const PISTON_URL = process.env.PISTON_URL || 'https://emkc.org/api/v2/piston/execute'
+// Using Wandbox (https://wandbox.org) — a free, public, no-signup, no-API-key
+// code compilation/execution service running since 2013. Swapped in after
+// Piston's public API went whitelist-only (Feb 2026), and self-hosted Judge0
+// needs privileged/cgroup access GitHub Codespaces doesn't reliably expose.
+const WANDBOX_URL = 'https://wandbox.org/api/compile.json'
 
-// language key -> { language, version } as expected by Piston's /execute API
-const PISTON_RUNTIMES = {
-  cpp: { language: 'cpp', version: '10.2.0' },
-  python: { language: 'python', version: '3.10.0' },
-  javascript: { language: 'javascript', version: '18.15.0' },
-  java: { language: 'java', version: '15.0.2' },
+// language key -> Wandbox compiler name
+const WANDBOX_COMPILERS = {
+  python: 'cpython-3.14.0',
+  cpp: 'gcc-13.2.0',
+  javascript: 'nodejs-20.17.0',
+  java: 'openjdk-jdk-22+36',
 }
 
-// Kept as LANGUAGE_IDS for compatibility with judgeQueue.js — values are now
-// Piston language keys instead of Judge0's numeric IDs.
+// Kept as LANGUAGE_IDS for compatibility with judgeQueue.js
 export const LANGUAGE_IDS = {
   cpp: 'cpp',
   python: 'python',
@@ -25,54 +22,46 @@ export const LANGUAGE_IDS = {
   java: 'java',
 }
 
-const FILENAME_BY_LANGUAGE = {
-  cpp: 'main.cpp',
-  python: 'main.py',
-  javascript: 'main.js',
-  java: 'Main.java',
-}
-
 /**
- * Runs code against a single test case using Piston, and returns a
+ * Runs code against a single test case using Wandbox, and returns a
  * Judge0-shaped result object so judgeQueue.js doesn't need to change:
  *   { status: { description }, time, memory, stdout, stderr, compile_output }
  */
 export async function runOnJudge0({ code, languageId, stdin, expectedOutput, timeLimitMs }) {
-  const runtime = PISTON_RUNTIMES[languageId]
-  if (!runtime) {
+  const compiler = WANDBOX_COMPILERS[languageId]
+  if (!compiler) {
     return { status: { description: 'Runtime Error' }, stderr: `Unsupported language: ${languageId}` }
   }
 
   const { data } = await axios.post(
-    PISTON_URL,
+    WANDBOX_URL,
     {
-      language: runtime.language,
-      version: runtime.version,
-      files: [{ name: FILENAME_BY_LANGUAGE[languageId] || 'main', content: code }],
+      compiler,
+      code,
       stdin: stdin || '',
-      run_timeout: timeLimitMs || 5000,
+      save: false,
     },
     { headers: { 'Content-Type': 'application/json' } }
   )
 
-  // Compilation error (cpp/java)
-  if (data.compile && data.compile.code !== 0) {
+  // Compile error: compiler_error present but the program never produced output
+  const neverRan = data.program_output === undefined && data.program_message === undefined
+  if (data.compiler_error && neverRan) {
     return {
       status: { description: 'Compilation Error' },
-      compile_output: data.compile.stderr || data.compile.output,
+      compile_output: data.compiler_error,
       time: 0,
       memory: 0,
     }
   }
 
-  const run = data.run || {}
-  const actualOutput = (run.stdout || '').trim()
+  const actualOutput = (data.program_output || '').trim()
   const expected = (expectedOutput || '').trim()
 
   let description = 'Accepted'
-  if (run.signal) {
+  if (data.signal) {
     description = 'Time Limit Exceeded'
-  } else if (run.code !== 0) {
+  } else if (data.status && data.status !== '0') {
     description = 'Runtime Error'
   } else if (actualOutput !== expected) {
     description = 'Wrong Answer'
@@ -80,8 +69,8 @@ export async function runOnJudge0({ code, languageId, stdin, expectedOutput, tim
 
   return {
     status: { description },
-    stdout: run.stdout,
-    stderr: run.stderr,
+    stdout: data.program_output,
+    stderr: data.program_error,
     time: 0,
     memory: 0,
   }
