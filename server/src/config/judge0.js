@@ -1,9 +1,11 @@
 import axios from 'axios'
 
 // Using Wandbox (https://wandbox.org) — a free, public, no-signup, no-API-key
-// code compilation/execution service running since 2013. Swapped in after
-// Piston's public API went whitelist-only (Feb 2026), and self-hosted Judge0
-// needs privileged/cgroup access GitHub Codespaces doesn't reliably expose.
+// code compilation/execution service that's been running since 2013.
+// (We tried Piston first — free and public — but it went whitelist-only
+// Feb 2026. We tried self-hosting Judge0 — but its isolate sandbox needs
+// privileged/cgroup access GitHub Codespaces doesn't expose. Wandbox needs
+// neither: it's hosted, and it's open to anyone.)
 const WANDBOX_URL = 'https://wandbox.org/api/compile.json'
 
 // language key -> Wandbox compiler name
@@ -14,7 +16,6 @@ const WANDBOX_COMPILERS = {
   java: 'openjdk-jdk-22+36',
 }
 
-// Kept as LANGUAGE_IDS for compatibility with judgeQueue.js
 export const LANGUAGE_IDS = {
   cpp: 'cpp',
   python: 'python',
@@ -24,27 +25,33 @@ export const LANGUAGE_IDS = {
 
 /**
  * Runs code against a single test case using Wandbox, and returns a
- * Judge0-shaped result object so judgeQueue.js doesn't need to change:
+ * normalized result object:
  *   { status: { description }, time, memory, stdout, stderr, compile_output }
  */
-export async function runOnJudge0({ code, languageId, stdin, expectedOutput, timeLimitMs }) {
+export async function runOnJudge0({ code, languageId, stdin, expectedOutput }) {
   const compiler = WANDBOX_COMPILERS[languageId]
   if (!compiler) {
     return { status: { description: 'Runtime Error' }, stderr: `Unsupported language: ${languageId}` }
   }
 
-  const { data } = await axios.post(
-    WANDBOX_URL,
-    {
-      compiler,
-      code,
-      stdin: stdin || '',
-      save: false,
-    },
-    { headers: { 'Content-Type': 'application/json' } }
-  )
+  let data
+  try {
+    const response = await axios.post(
+      WANDBOX_URL,
+      { compiler, code, stdin: stdin || '', save: false },
+      { headers: { 'Content-Type': 'application/json' }, timeout: 15000 }
+    )
+    data = response.data
+  } catch (err) {
+    return {
+      status: { description: 'Runtime Error' },
+      stderr: `Judge service error: ${err.message}`,
+      time: 0,
+      memory: 0,
+    }
+  }
 
-  // Compile error: compiler_error present but the program never produced output
+  // Compile error: compiler_error present and the program never ran
   const neverRan = data.program_output === undefined && data.program_message === undefined
   if (data.compiler_error && neverRan) {
     return {
@@ -76,7 +83,6 @@ export async function runOnJudge0({ code, languageId, stdin, expectedOutput, tim
   }
 }
 
-/** Maps our own status.description (see above) to the internal Submission status enum. */
 export function mapJudge0Status(statusDescription) {
   if (statusDescription === 'Accepted') return 'Accepted'
   if (statusDescription === 'Wrong Answer') return 'Wrong Answer'

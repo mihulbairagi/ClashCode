@@ -1,13 +1,9 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
-import { createServer } from 'http'
-import { Server } from 'socket.io'
-import jwt from 'jsonwebtoken'
-
+import http from 'http'
+import { Server as SocketIOServer } from 'socket.io'
 import { connectDB } from './config/db.js'
-import { attachSocketServer } from './services/judgeQueue.js'
-
 import authRoutes from './routes/authRoutes.js'
 import problemRoutes from './routes/problemRoutes.js'
 import submissionRoutes from './routes/submissionRoutes.js'
@@ -16,43 +12,39 @@ const app = express()
 app.use(cors({ origin: process.env.CLIENT_URL || '*' }))
 app.use(express.json())
 
-app.get('/health', (req, res) => res.json({ status: 'ok' }))
+app.get('/', (req, res) => {
+  res.json({ message: 'ClashCode Online Judge API is running' })
+})
+
 app.use('/api/auth', authRoutes)
 app.use('/api/problems', problemRoutes)
 app.use('/api/submissions', submissionRoutes)
 
-const httpServer = createServer(app)
-const io = new Server(httpServer, {
+app.use((req, res) => {
+  res.status(404).json({ error: 'Route not found' })
+})
+
+const server = http.createServer(app)
+const io = new SocketIOServer(server, {
   cors: { origin: process.env.CLIENT_URL || '*' },
 })
 
-// each connected client joins a room named after their userId, so we can
-// push submission updates to exactly the right browser tab
-io.use((socket, next) => {
-  try {
-    const token = socket.handshake.auth?.token
-    const payload = jwt.verify(token, process.env.JWT_SECRET)
-    socket.userId = payload.userId
-    next()
-  } catch {
-    next(new Error('Unauthorized socket connection'))
-  }
-})
-
 io.on('connection', (socket) => {
-  socket.join(`user:${socket.userId}`)
-  socket.on('disconnect', () => {})
+  console.log(`[socket] client connected: ${socket.id}`)
+  socket.on('disconnect', () => {
+    console.log(`[socket] client disconnected: ${socket.id}`)
+  })
 })
-
-attachSocketServer(io)
 
 const PORT = process.env.PORT || 5000
 
-async function start() {
-  await connectDB()
-  httpServer.listen(PORT, () => {
-    console.log(`[server] Online Judge API running on port ${PORT}`)
+connectDB()
+  .then(() => {
+    server.listen(PORT, () => {
+      console.log(`[server] ClashCode API running on port ${PORT}`)
+    })
   })
-}
-
-start()
+  .catch((err) => {
+    console.error('[db] Failed to connect to MongoDB:', err.message)
+    process.exit(1)
+  })
