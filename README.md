@@ -1,50 +1,65 @@
-# ClashCode Backend — Clean Rebuild
+# ClashCode — Backend + Frontend (Phase 2)
 
-Fully rewritten and verified backend (auth, problems, submissions, judging
-via Wandbox). All files syntax-checked; server boot and DB-connection
-error-handling verified locally before hand-off.
+Backend (auth, problems, submissions, Wandbox judging, Socket.io live
+updates) plus a React + Monaco editor frontend.
 
-## Deploy in Codespaces (fresh)
+## Deploy in Codespaces
 
-1. In your Codespaces terminal, back up and clear the old server folder,
-   then drop these files in (see upload instructions from Claude).
-2. Run:
-   ```bash
-   chmod +x start.sh
-   ./start.sh
-   ```
-   This starts MongoDB (Docker), installs deps, seeds two sample problems
-   (`sum-of-two-numbers`, `reverse-a-string`), and starts the API on port 5000.
-3. Make port 5000 **Public** in the PORTS tab.
-4. Commit and push:
-   ```bash
-   git add -A
-   git commit -m "Clean rebuild: auth, problems, submissions, Wandbox judging"
-   git push origin main
-   ```
+### 1. Add these files to your repo
+Drop `client/` folder, plus the updated `server/` files (socket.js is
+new, judgeQueue.js and server.js changed) into your Codespaces
+workspace, same way as before (upload/drag-drop into VS Code
+Explorer).
 
-## Test end-to-end
-
+### 2. Start the backend (Terminal 1)
 ```bash
-export URL="<your codespaces port-5000 URL>"
+cd /workspaces/ClashCode
+chmod +x start.sh
+./start.sh
+```
+This starts MongoDB, installs deps, seeds problems, and runs the API
+on port 5000. Make sure port 5000 is set to **Public** in the PORTS tab.
 
-# Register
-curl -s -X POST "$URL/api/auth/register" -H "Content-Type: application/json" \
-  -d '{"username":"tester","email":"tester@test.com","password":"test1234"}'
+### 3. Start the frontend (Terminal 2 — new tab)
+```bash
+cd /workspaces/ClashCode/client
+cp .env.example .env
+```
+Edit `client/.env` and set `VITE_API_URL` to your port-5000 Codespaces
+URL (the same one you've been using for `$URL`), e.g.:
+```
+VITE_API_URL=https://laughing-invention-9794746rq446h76v5-5000.app.github.dev
+```
+Then:
+```bash
+npm install
+npm run dev
+```
+Vite will print a local URL (usually port 5173) — make **that** port
+Public too in the PORTS tab, then open it (Codespaces will give you a
+forwarded browser URL).
 
-# Login (grab the token)
-export TOKEN=$(curl -s -X POST "$URL/api/auth/login" -H "Content-Type: application/json" \
-  -d '{"email":"tester@test.com","password":"test1234"}' | python3 -c "import json,sys;print(json.load(sys.stdin)['token'])")
-
-# Submit a correct solution
-export SUBID=$(curl -s -X POST "$URL/api/submissions" -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"problemSlug":"sum-of-two-numbers","language":"python","code":"a,b=map(int,input().split()); print(a+b)"}' \
-  | python3 -c "import json,sys;print(json.load(sys.stdin)['submissionId'])")
-
-# Check result (wait a couple seconds first)
-sleep 3
-curl -s "$URL/api/submissions/$SUBID" -H "Authorization: Bearer $TOKEN"
+### 4. Commit and push
+```bash
+cd /workspaces/ClashCode
+git add -A
+git commit -m "Phase 2: React + Monaco frontend, Socket.io live submission updates"
+git push origin main
 ```
 
-Expected: `"status":"Accepted"`.
+## What's new in the backend
+- `server/src/services/socket.js` — shared Socket.io instance
+- `server/src/services/judgeQueue.js` — now emits a `submissionUpdate`
+  event (via the submission's own room) every time status changes
+- `server/src/server.js` — wires the io instance in, adds a
+  `joinSubmission` event so each client only gets updates for its own
+  submission
+
+## What's in the frontend
+- Register / Login (JWT stored in localStorage)
+- Problems list
+- Problem detail: description + sample test cases on the left, Monaco
+  editor + language picker + submit button on the right
+- Live verdict: after submitting, the page joins a Socket.io room for
+  that submission and the status pill updates in real time
+  (Queued → Judging → Accepted/Wrong Answer/etc.) — no polling needed

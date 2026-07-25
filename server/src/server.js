@@ -4,6 +4,7 @@ import cors from 'cors'
 import http from 'http'
 import { Server as SocketIOServer } from 'socket.io'
 import { connectDB } from './config/db.js'
+import { setIO } from './services/socket.js'
 import authRoutes from './routes/authRoutes.js'
 import problemRoutes from './routes/problemRoutes.js'
 import submissionRoutes from './routes/submissionRoutes.js'
@@ -29,8 +30,17 @@ const io = new SocketIOServer(server, {
   cors: { origin: process.env.CLIENT_URL || '*' },
 })
 
+setIO(io)
+
 io.on('connection', (socket) => {
   console.log(`[socket] client connected: ${socket.id}`)
+
+  // Client joins a room named after the submission it cares about,
+  // so we can push status updates to just that client.
+  socket.on('joinSubmission', (submissionId) => {
+    socket.join(`submission:${submissionId}`)
+  })
+
   socket.on('disconnect', () => {
     console.log(`[socket] client disconnected: ${socket.id}`)
   })

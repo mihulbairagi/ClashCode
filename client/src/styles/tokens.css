@@ -1,0 +1,27 @@
+:root {
+  /* Color */
+  --bg: #0c0e13;
+  --panel: #151822;
+  --panel-raised: #1b1f2b;
+  --border: #262b3a;
+  --text: #e9eaee;
+  --text-muted: #8a8fa3;
+  --accent: #e8a33d;
+  --accent-soft: rgba(232, 163, 61, 0.14);
+  --success: #3ecf8e;
+  --success-soft: rgba(62, 207, 142, 0.14);
+  --error: #f0555b;
+  --error-soft: rgba(240, 85, 91, 0.14);
+  --warning: #f0c419;
+  --warning-soft: rgba(240, 196, 25, 0.14);
+
+  /* Type */
+  --font-display: 'Space Grotesk', 'Segoe UI', sans-serif;
+  --font-body: 'Inter', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+  /* Layout */
+  --radius: 8px;
+  --radius-sm: 4px;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
